@@ -18,6 +18,12 @@ Categories, defined in [changemap.json](.github/clq/changemap.json):
   - `Fixed` for any bugfixes.
   - `Security` in case of vulnerabilities.
 
+## [2.3.0] - 2026-12-04
+
+### Added
+
+- Optional input `docker_hub_mirror` adds support for pulling images through a mirror.
+
 ## [2.2.1] - 2026-08-25
 
 ### Fixed
