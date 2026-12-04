@@ -15,7 +15,9 @@ inputs:
     required: false
     default: "true"
   docker_hub_mirror:
-    description: "A mirror for docker hub images"
+    description: >-
+      Docker Hub image prefix, including a trailing slash and no URL scheme
+      (for example, mirror.example.com/docker/). Empty uses Docker Hub directly.
     required: false
     default: ""
   feature_branch_version_regex:
