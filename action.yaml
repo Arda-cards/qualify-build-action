@@ -2,6 +2,22 @@
 name: "qualify-build-action"
 description: "Analyses the job and makes decisions about what kind of build to run."
 inputs:
+  changelog_dir:
+    description: >-
+      Directory holding per-pull-request changelog files. A `feature-build:` key in the
+      frontmatter of the single file there marks the branch as a feature build.
+    required: false
+    default: .changelog
+  derive_feature_marker:
+    description: >-
+      Whether to read the marker from `changelog_dir` instead of taking it from
+      `feature_marker`. Must be `false` when `feature_marker` is non-empty.
+    required: false
+    default: "true"
+  docker_hub_mirror:
+    description: "A mirror for docker hub images"
+    required: false
+    default: ""
   feature_branch_version_regex:
     description: "Regex to match feature branch versions."
     required: false
@@ -13,18 +29,6 @@ inputs:
       repositories set it.
     required: false
     default: ""
-  derive_feature_marker:
-    description: >-
-      Whether to read the marker from `changelog_dir` instead of taking it from
-      `feature_marker`. Must be `false` when `feature_marker` is non-empty.
-    required: false
-    default: "true"
-  changelog_dir:
-    description: >-
-      Directory holding per-pull-request changelog files. A `feature-build:` key in the
-      frontmatter of the single file there marks the branch as a feature build.
-    required: false
-    default: .changelog
   validate_against_base:
     description: >-
       Whether a pull request must introduce exactly one new changelog version.
@@ -100,6 +104,7 @@ runs:
       uses: denisa/clq-action@v1
       with:
         changeMap: .github/clq/changemap.json
+        dockerProxy: ${{ inputs.docker_hub_mirror }}
         mode: ${{ steps.define-target.outputs.target }}
         validateAgainstBase: ${{ inputs.validate_against_base }}
     - id: feature-marker
@@ -109,15 +114,10 @@ runs:
         [ "${{ runner.debug }}" == 1 ] && set -xv
         set -u
 
-        # Caller-supplied values reach workflow commands, so they are reported through
-        # this rather than raw: anything outside the safe set becomes '?'.
         function sanitise() {
           printf '%s' "${1}" | tr -c '[:alnum:]._-' '?'
         }
 
-        # A mode selector is only a selector if it is read exactly. Accepting anything
-        # that merely differs from "true" makes a typo choose the other mode in silence,
-        # and would let 'TRUE' slip past the mutual-exclusion check below.
         if [ "${{ inputs.derive_feature_marker }}" != "true" ] && [ "${{ inputs.derive_feature_marker }}" != "false" ]; then
           echo "::error::derive_feature_marker must be 'true' or 'false', not '$(sanitise "${{ inputs.derive_feature_marker }}")'"
           exit 1
@@ -125,17 +125,11 @@ runs:
 
         readonly dir="${{ inputs.changelog_dir }}"
 
-        # This path is reported in workflow commands, where a line break would start a
-        # second command. A path may legitimately hold characters a marker may not, so
-        # the rule here is narrower than the marker's: no line breaks.
         if [ "${dir}" != "${dir//[$'\r\n']/}" ]; then
           echo "::error::changelog_dir must not contain line breaks: $(sanitise "${dir}")"
           exit 1
         fi
 
-        # The marker reaches a workflow command and a step output, so a value outside a
-        # conservative character set is refused rather than escaped. Empty stays valid:
-        # it is what every repository that marks nothing produces.
         function emit() {
           local value="${1}" origin="${2}"
           if [ -n "${value}" ] && [[ ! "${value}" =~ ^[A-Za-z0-9._-]+$ ]]; then
@@ -150,7 +144,6 @@ runs:
           printf 'marker=%s\n' "${value}" >>"${GITHUB_OUTPUT}"
         }
 
-        # The two inputs name one choice, so a caller that sets both has not made it.
         if [ "${{ inputs.derive_feature_marker }}" == "true" ] && [ -n "${{ inputs.feature_marker }}" ]; then
           msg="feature_marker was supplied but derive_feature_marker is 'true';"
           msg="${msg} these are mutually exclusive. Set derive_feature_marker to 'false'"
@@ -160,8 +153,6 @@ runs:
           exit 1
         fi
 
-        # An empty answer is still an answer: an unmarked branch is the ordinary case, so
-        # emptiness here cannot also mean that the caller said nothing.
         if [ "${{ inputs.derive_feature_marker }}" != "true" ]; then
           emit "${{ inputs.feature_marker }}" 'supplied by the caller'
           exit 0
